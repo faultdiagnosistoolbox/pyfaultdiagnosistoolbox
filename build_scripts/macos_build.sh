@@ -1,5 +1,9 @@
 #!/bin/sh
 
+# Minimum macOS version the wheels support (otherwise the wheel gets tagged with the
+# build machine's macOS version and cannot be installed on older systems)
+export MACOSX_DEPLOYMENT_TARGET=11.0
+
 # Creat build venvs if necessary
 if [ ! -d "build_envs" ]; then
     mkdir build_envs

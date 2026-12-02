@@ -19,18 +19,8 @@ RUN /opt/python/cp314-cp314/bin/python3 -m venv /py_env/env314 && \
     pip install -U pip build auditwheel && \
     deactivate
 
-RUN /opt/python/cp314-cp314t/bin/python3 -m venv /py_env/env314t && \
-    . /py_env/env314t/bin/activate && \
-    pip install -U pip build auditwheel && \
-    deactivate
-
 RUN /opt/python/cp315-cp315/bin/python3 -m venv /py_env/env315 && \
     . /py_env/env315/bin/activate && \
-    pip install -U pip build auditwheel && \
-    deactivate
-
-RUN /opt/python/cp315-cp315t/bin/python3 -m venv /py_env/env315t && \
-    . /py_env/env315t/bin/activate && \
     pip install -U pip build auditwheel && \
     deactivate
 

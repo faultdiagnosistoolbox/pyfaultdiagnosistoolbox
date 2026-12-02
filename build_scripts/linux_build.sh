@@ -40,32 +40,8 @@ mv -f wheelhouse/* .
 cd ..
 deactivate
 
-# Generate Python3.14t
-. /py_env/env314t/bin/activate
-python -m build --wheel | tee log.txt
-wheel_name=$(grep "Successfully" log.txt | sed "s/Successfully built \(.*\.whl\)/\1/g")
-rm -f log.txt
-cd dist
-auditwheel repair "$wheel_name"
-rm -f "$wheel_name"
-mv -f wheelhouse/* .
-cd ..
-deactivate
-
 # Generate Python3.15
 . /py_env/env315/bin/activate
-python -m build --wheel | tee log.txt
-wheel_name=$(grep "Successfully" log.txt | sed "s/Successfully built \(.*\.whl\)/\1/g")
-rm -f log.txt
-cd dist
-auditwheel repair "$wheel_name"
-rm -f "$wheel_name"
-mv -f wheelhouse/* .
-cd ..
-deactivate
-
-# Generate Python3.15t
-. /py_env/env315t/bin/activate
 python -m build --wheel | tee log.txt
 wheel_name=$(grep "Successfully" log.txt | sed "s/Successfully built \(.*\.whl\)/\1/g")
 rm -f log.txt
