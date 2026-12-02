@@ -7,9 +7,11 @@ Quick wins (current manual process)
 - [x] Verify stray `src/faultdiagnosistoolbox/*.so` files don't leak into wheels (verified: only the built binary is included)
 - [x] Temporarily drop 3.14t/3.15t builds (removed from `linux_build.sh` and both Dockerfiles)
 - [ ] Re-add free-threaded builds (3.14t/3.15t) on all platforms, with `FREE_THREADED` in `nanobind_add_module`
-- [ ] Linux: replace copy-pasted blocks + grep/sed wheel-name scraping with a loop and `build -o` / `auditwheel repair -w`
-- [ ] Linux: drop per-version venvs in Dockerfiles, merge the two Dockerfiles via a base-image `ARG`
-- [ ] Publish an sdist alongside the wheels
+- [x] Linux: replace copy-pasted blocks + grep/sed wheel-name scraping with a loop and `build -o` / `auditwheel repair -w`
+- [x] Linux: drop per-version venvs in Dockerfiles, merge the two Dockerfiles via a base-image `ARG` (`Docker/Dockerfile_linux`)
+- [x] Linux: test-run the new Docker image + script (aarch64 + x86_64 wheels for cp312–cp315 built; cp315 aarch64 and cp312 x86_64 wheels pass all 50 tests in a clean container)
+- [x] Tests: `watertank_test.py::test_codegen` assumes cwd is the repo root (cleanup does `os.listdir("src")`) and calls a bare `python` — use `sys.executable` and a tmp dir so tests can run against installed wheels (needed for cibuildwheel `test-command`)
+- [x] Publish an sdist alongside the wheels (built in `macos_build.sh` from `git archive HEAD`; `sdist.exclude` in `pyproject.toml`; verified 92 KB, installs and passes tests)
 - [ ] (Optional) Add musllinux wheels
 - [ ] (Optional) Derive version from git tags (setuptools-scm metadata provider)
 

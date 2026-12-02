@@ -1,7 +1,7 @@
+import subprocess
+import sys
+
 import numpy as np
-import os
-import re
-import platform
 
 # Initial model exploration
 from watertank_model import model
@@ -60,7 +60,11 @@ def test_fsm():
     assert np.all(I_mixed == model.IsolabilityAnalysisArrs([msos[ti] for ti in ts]))
 
 
-def test_codegen():
+def test_codegen(tmp_path, monkeypatch):
+    # Generate and compile in a per-test temporary directory, so the test works
+    # from any working directory and leaves no generated files behind.
+    monkeypatch.chdir(tmp_path)
+
     for k, (test, redIdx) in enumerate(zip(ts, red)):
         mso = msos[test]
         red_k = mso[redIdx]
@@ -68,29 +72,15 @@ def test_codegen():
         resName = f"r{k + 1}"
         Gamma = model.Matching(m0)
         print(f"Generating code for {resName} ...", end="")
-        try:
-            model.SeqResGen(Gamma, red_k, resName, language="C", batch=True)
-            assert True
-        except:
-            assert False
+        model.SeqResGen(Gamma, red_k, resName, language="C", batch=True)
 
     for k, _ in enumerate(zip(ts, red)):
         resName = f"r{k + 1}"
-        print(f"Compiling residual generator: {resName} ... ", end="")
-        if platform.system() == "Windows":
-            compile_cmd = f"python {resName}_setup.py build_ext --inplace"
-        else:
-            compile_cmd = f"python {resName}_setup.py build_ext --inplace > /dev/null"
-        if os.system(compile_cmd) == 0:
-            assert True
-        else:
-            assert False
-
-    # Cleanup
-    # Generated files: r1.cc, r1_setup.py, r1.cpython-*.so, ...
-    # (the old pattern "r[1-5]*" matched every file starting with "r")
-    files_to_remove = [fi for fi in os.listdir() if re.match(r"r[1-5][._]", fi)] + [
-        "src/" + fi for fi in os.listdir("src") if re.match(r"r[1-5][._]", fi)
-    ]
-    for fi in files_to_remove:
-        os.remove(fi)
+        print(f"Compiling residual generator: {resName} ... ")
+        # Use the interpreter running the tests, not whatever "python" is on PATH
+        result = subprocess.run(
+            [sys.executable, f"{resName}_setup.py", "build_ext", "--inplace"],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, f"Compilation of {resName} failed:\n{result.stdout}\n{result.stderr}"

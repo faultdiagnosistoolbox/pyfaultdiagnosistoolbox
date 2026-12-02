@@ -27,6 +27,11 @@ classifiers = [
 
 [tool.scikit-build]
 cmake.build-type = "Release"
+# Keep the sdist to what is needed to build and test the package
+sdist.exclude = [
+  "docs/", "src/Engine/", "src/lab/", "src/code_examples/",
+  "Docker/", "build_scripts/", "CLAUDE.md", "build_plan.md", ".readthedocs.yaml",
+]
 
 [project.urls]
 Homepage = "https://faultdiagnosistoolbox.github.io"

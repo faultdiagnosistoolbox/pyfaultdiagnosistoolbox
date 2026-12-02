@@ -45,5 +45,15 @@ source build_envs/env315/bin/activate
 python -m build --wheel
 deactivate
 
+# Source distribution (platform independent, built once here).
+# Built from a clean export of the committed files (HEAD) so that untracked
+# local files never end up in the sdist.
+SDIST_SRC=$(mktemp -d)
+git archive HEAD | tar -x -C "$SDIST_SRC"
+source build_envs/env313/bin/activate
+python -m build --sdist -o dist "$SDIST_SRC"
+deactivate
+rm -rf "$SDIST_SRC"
+
 # Cleanup
 # rm -rf build_envs
