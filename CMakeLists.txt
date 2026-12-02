@@ -13,27 +13,21 @@ endif()
 add_subdirectory(src/extern/CSparse EXCLUDE_FROM_ALL)
 
 # nanobind
-find_package(Python 3.8 REQUIRED COMPONENTS Interpreter Development.Module)
+find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module ${SKBUILD_SABI_COMPONENT})
 execute_process(
   COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
   OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE NB_DIR)
 list(APPEND CMAKE_PREFIX_PATH "${NB_DIR}")
 find_package(nanobind CONFIG REQUIRED)
 
-# Find the NumPy include directory
-execute_process(
-  COMMAND "${Python_EXECUTABLE}" -c "import numpy as np; print(np.get_include())"
-  OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE NUMPY_DIR)
-
 # Add the extension module to the build
-nanobind_add_module(dmpermlib
+nanobind_add_module(dmpermlib STABLE_ABI
   src/src_extension/dmpermlib.cc
   src/src_extension/SparseMatrix.cc
   src/src_extension/StructuralAnalysisModel.cc
   src/src_extension/MSOAlg.cc)
 
 target_link_libraries(dmpermlib PRIVATE csparse)
-target_include_directories(dmpermlib PRIVATE ${NUMPY_DIR})
 target_compile_features(dmpermlib PRIVATE cxx_std_20)
 if (NOT WIN32)
   target_compile_options(dmpermlib PRIVATE -Wall -Wextra -Wno-nested-anon-types -Wno-zero-length-array)

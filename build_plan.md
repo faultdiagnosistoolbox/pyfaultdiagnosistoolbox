@@ -7,6 +7,7 @@ Quick wins (current manual process)
 - [x] Verify stray `src/faultdiagnosistoolbox/*.so` files don't leak into wheels (verified: only the built binary is included)
 - [x] Temporarily drop 3.14t/3.15t builds (removed from `linux_build.sh` and both Dockerfiles)
 - [ ] Re-add free-threaded builds (3.14t/3.15t) on all platforms, with `FREE_THREADED` in `nanobind_add_module`
+  (abi3 does not cover free-threaded Python: these need per-version wheels built in addition to the abi3 wheel)
 - [x] Linux: replace copy-pasted blocks + grep/sed wheel-name scraping with a loop and `build -o` / `auditwheel repair -w`
 - [x] Linux: drop per-version venvs in Dockerfiles, merge the two Dockerfiles via a base-image `ARG` (`Docker/Dockerfile_linux`)
 - [x] Linux: test-run the new Docker image + script (aarch64 + x86_64 wheels for cp312–cp315 built; cp315 aarch64 and cp312 x86_64 wheels pass all 50 tests in a clean container)
@@ -19,8 +20,13 @@ Quick wins (current manual process)
 - [ ] (Optional, on hold — not prioritized) Derive version from git tags (setuptools-scm metadata provider)
 
 Stable ABI (optional, high value)
-- [ ] Port `get_cs_matrix`/`init_numpy` in `dmpermlib.cc` from NumPy C API to `nb::ndarray`
-- [ ] Enable `STABLE_ABI` in CMake + `wheel.py-api = "cp312"` → one `cp312-abi3` wheel per platform
+- [x] Port `get_cs_matrix`/`init_numpy` in `dmpermlib.cc` from NumPy C API to `nb::ndarray`; numpy no longer a
+  build dependency. Also fixed memory leak in `dmperm()` (~1 KB/call: `csd` result and input arrays were never
+  freed). Results identical to 0.12.6 on 37 random matrices; no performance penalty (`dmperm` slightly faster).
+- [x] Enable `STABLE_ABI` in CMake + `wheel.py-api = "cp312"` → one `cp312-abi3` wheel per platform
+  (`abi3audit --strict` clean)
+- [x] Build scripts: build once with oldest Python, test the wheel on 3.12–3.15 (verified macOS, Linux aarch64/x86_64)
+- [ ] Windows: test-run the updated `windows_build.bat` (not yet run)
 
 CI automation
 - [ ] Add `[tool.cibuildwheel]` config to `pyproject.toml`

@@ -6,14 +6,15 @@
 ARG BASE_IMAGE=quay.io/pypa/manylinux_2_28_aarch64:latest
 FROM ${BASE_IMAGE}
 
-# Python interpreters (from /opt/python) to build wheels for
+# Python interpreters (from /opt/python). The (abi3) wheel is built with the first
+# one and tested on all of them.
 ENV PY_VERSIONS="cp312-cp312 cp313-cp313 cp314-cp314 cp315-cp315"
 
 RUN yum check-update | exit 0 && yum install -y ninja-build clang
 
-# Install the build frontend into each interpreter (auditwheel is preinstalled in manylinux images)
+# Install build frontend and pytest into each interpreter (auditwheel is preinstalled in manylinux images)
 RUN for v in ${PY_VERSIONS}; do \
-      /opt/python/$v/bin/python -m pip install -U pip build || exit 1; \
+      /opt/python/$v/bin/python -m pip install -U pip build pytest || exit 1; \
     done
 
 ENV CC=clang

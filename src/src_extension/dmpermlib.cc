@@ -1,119 +1,85 @@
 extern "C" {
-#include <Python.h>
-#define NPY_NO_DEPRECATED_API NPY_1_7_API_VERSION
 #include <cs.h>
-#include <numpy/ndarrayobject.h>
 }
 
 #include "MSOAlg.h"
-#include <array>
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/list.h>
-#include <nanobind/stl/tuple.h>
 
 namespace nb = nanobind;
-using nd1vec = nb::ndarray<nb::numpy, const npy_int64, nb::ndim<1>>; // convenience type alias for 1D numpy array
 
-/// \brief Initializes the NumPy library.
-///
-/// This function imports the NumPy library using the import_array() function.
-/// \return A null pointer.
-void *
-init_numpy()
+static_assert(sizeof(csi) == sizeof(int64_t), "csi (CSparse index type) is expected to be 64-bit");
+
+/// Input index array (indptr/indices of a scipy.sparse CSC matrix)
+template <typename T> using IndexArray = nb::ndarray<const T, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+
+/// Reads a 1D contiguous int32 or int64 array (scipy uses int64 for very large matrices).
+/// No implicit conversion, so e.g. float arrays are rejected instead of silently truncated.
+std::vector<csi>
+read_index_array(const nb::handle &h, const char *name)
 {
-    import_array();
-    return nullptr;
+    IndexArray<int32_t> a32;
+    if (nb::try_cast(h, a32, false)) {
+        return {a32.data(), a32.data() + a32.shape(0)};
+    }
+    IndexArray<int64_t> a64;
+    if (nb::try_cast(h, a64, false)) {
+        return {a64.data(), a64.data() + a64.shape(0)};
+    }
+    throw nb::type_error((std::string("Expected ") + name + " to be a 1D contiguous int32 or int64 numpy array").c_str());
 }
 
-/// Converts a numpy array object to a compressed sparse column (CSC) matrix.
-/// The function extracts the necessary information from the numpy array object
-/// and creates a CSC matrix with the corresponding data.
+/// Output: 1D numpy array of int64
+using IntVec = nb::ndarray<nb::numpy, int64_t, nb::ndim<1>>;
+
+/// A CSC matrix in CSparse format whose arrays are owned by std::vectors (freed automatically).
+struct CscMatrix {
+    std::vector<csi> p;
+    std::vector<csi> i;
+    std::vector<double> x;
+    cs mat{};
+};
+
+/// Converts a scipy.sparse CSC matrix object to a CSparse matrix.
+/// Only the structure (indptr/indices) is used; all nonzero values are set to 1.0.
 ///
-/// @param o The numpy array object to convert to a CSC matrix.
+/// @param o The scipy.sparse.csc_matrix object to convert.
 /// @return The converted CSC matrix.
-cs
+CscMatrix
 get_cs_matrix(const nb::object &o)
 {
-    PyObject *obj = o.ptr();
-    auto shape = nb::tuple(nb::getattr(obj, "shape"));
-    auto nnz = nb::cast<csi>(nb::getattr(obj, "nnz"));
+    auto shape = nb::cast<nb::tuple>(o.attr("shape"));
     auto m = nb::cast<csi>(shape[0]);
     auto n = nb::cast<csi>(shape[1]);
-    auto indptr = nb::getattr(obj, "indptr").ptr();
-    auto indices = nb::getattr(obj, "indices").ptr();
+    auto nnz = nb::cast<csi>(o.attr("nnz"));
 
-    if (!PyArray_Check(indptr) || !PyArray_Check(indices)) {
-        PyErr_SetString(PyExc_TypeError, "Expected numpy array");
-        throw nb::python_error();
+    CscMatrix sm;
+    sm.p = read_index_array(o.attr("indptr"), "indptr");
+    sm.i = read_index_array(o.attr("indices"), "indices");
+
+    if (m < 0 || n < 0 || nnz < 0 || sm.p.size() != static_cast<size_t>(n + 1) ||
+        sm.i.size() < static_cast<size_t>(nnz)) {
+        throw nb::value_error("Inconsistent CSC matrix: unexpected length of indptr/indices");
     }
-
-    auto *indptr_pyarray = reinterpret_cast<PyArrayObject *>(indptr);   // Now numpy array object
-    auto *indices_pyarray = reinterpret_cast<PyArrayObject *>(indices); // Now numpy array object
-
-    if (PyArray_TYPE(indptr_pyarray) != NPY_INT32) {
-        PyErr_SetString(PyExc_TypeError, "Expected numpy array of type NPY_INT32");
-        throw nb::python_error();
-    }
-    auto indptr_data = static_cast<int *>(PyArray_DATA(indptr_pyarray));   // Get pointer to data
-    auto indices_data = static_cast<int *>(PyArray_DATA(indices_pyarray)); // Get pointer to data
-
-    cs sparse_matrix{.nzmax = nnz, .m = m, .n = n, .p = nullptr, .i = nullptr, .x = nullptr, .nz = -1};
-
-    // Copy data
-    sparse_matrix.p = new csi[n + 1];
-    sparse_matrix.i = new csi[nnz];
-    sparse_matrix.x = new double[nnz];
-    std::copy(indptr_data, indptr_data + n + 1, sparse_matrix.p);
-    std::copy(indices_data, indices_data + nnz, sparse_matrix.i);
-    std::fill(sparse_matrix.x, sparse_matrix.x + nnz, 1.0);
-
-    return sparse_matrix;
+    sm.i.resize(nnz);
+    sm.x.assign(nnz, 1.0);
+    sm.mat = cs{.nzmax = nnz, .m = m, .n = n, .p = sm.p.data(), .i = sm.i.data(), .x = sm.x.data(), .nz = -1};
+    return sm;
 }
 
-std::tuple<nd1vec, nd1vec, nd1vec, nd1vec, nd1vec, nd1vec, nd1vec>
-create_dmperm_output(const cs &sm, const csd *dm)
+/// Copies n integers into a new numpy array that owns its data.
+IntVec
+to_numpy(const csi *src, size_t n)
 {
-    // Create matching vector m[j] = i if variable j is matched in equation i, -1 otherwise
-    auto data_m = new npy_intp[sm.m];
-    std::fill(data_m, data_m + sm.m, -1);
-
-    // m[p[rr[0]:rr[1]]] = q[cc[1]:cc[2]]
-    for (auto i = 0; i < dm->rr[1] - dm->rr[0]; i++) {
-        data_m[dm->p[i + dm->rr[0]]] = dm->q[dm->cc[1] + i];
-    }
-    // m[p[rr[1]:rr[2]]] = q[cc[2]:cc[3]]
-    for (auto i = 0; i < dm->rr[2] - dm->rr[1]; i++) {
-        data_m[dm->p[i + dm->rr[1]]] = dm->q[dm->cc[2] + i];
-    }
-    // m[p[rr[2]:rr[3]]] = q[cc[3]:cc[4]]
-    for (auto i = 0; i < dm->rr[3] - dm->rr[2]; i++) {
-        data_m[dm->p[i + dm->rr[2]]] = dm->q[dm->cc[3] + i];
-    }
-
-    // Create output vectors p, q, r, s, rr, cc, m
-    // size_t shape[1] = {static_cast<size_t>(sm.m)};
-    std::array<size_t, 1> shape = {static_cast<size_t>(sm.m)};
-
-    nd1vec p(dm->p, 1, shape.data(), nb::handle());
-
-    shape[0] = static_cast<size_t>(sm.n);
-    nd1vec q(dm->q, 1, shape.data(), nb::handle());
-
-    shape[0] = static_cast<size_t>(dm->nb + 1);
-    nd1vec r(dm->r, 1, shape.data(), nb::handle());
-    nd1vec s(dm->s, 1, shape.data(), nb::handle());
-
-    shape[0] = 5;
-    nd1vec rr(dm->rr, 1, shape.data(), nb::handle());
-    nd1vec cc(dm->cc, 1, shape.data(), nb::handle());
-
-    shape[0] = static_cast<size_t>(sm.m);
-    nd1vec m(data_m, 1, shape.data(), nb::handle());
-
-    // Do not cleanup data, ndarray is responsible for it
-    // delete[] data_m;
-    return {p, q, r, s, cc, rr, m};
+    auto *buf = new int64_t[n];
+    std::copy(src, src + n, buf);
+    nb::capsule owner(buf, [](void *ptr) noexcept { delete[] static_cast<int64_t *>(ptr); });
+    return IntVec(buf, {n}, owner);
 }
 
 /// @brief Compute the Dulmage-Mendelsohn permutation for a given sparse matrix.
@@ -121,17 +87,33 @@ create_dmperm_output(const cs &sm, const csd *dm)
 /// @return p, q, r, s, cc, rr, m where
 /// p and q are row and column permutation vectors, respectively, such that X(p, q) has a block upper triangular form. r
 /// and s are index vectors indicating the block boundaries for the fine decomposition. cc and rr are vectors of length
-/// five indicating the block boundaries of the coarse decomposition.
+/// five indicating the block boundaries of the coarse decomposition. m is the matching vector, m[i] = j if
+/// equation i is matched to variable j, -1 otherwise.
 nb::tuple
 dmperm(const nb::object &o)
 {
-    const cs sm = get_cs_matrix(o);
-    csd *dm = cs_dmperm(&sm, 0);
+    const CscMatrix sm = get_cs_matrix(o);
+    csd *dm = cs_dmperm(&sm.mat, 0);
+    if (dm == nullptr) {
+        throw std::runtime_error("cs_dmperm failed");
+    }
 
-    // Do not cleanup data, ndarray is responsible for it
-    // cs_dfree(dm);
-    const auto [p, q, r, s, cc, rr, m] = create_dmperm_output(sm, dm);
-    return nb::make_tuple(p, q, r, s, cc, rr, m);
+    // Create matching vector: m[p[rr[k]:rr[k+1]]] = q[cc[k+1]:cc[k+2]] for k = 0, 1, 2
+    std::vector<csi> data_m(sm.mat.m, -1);
+    for (int k = 0; k < 3; k++) {
+        for (csi i = 0; i < dm->rr[k + 1] - dm->rr[k]; i++) {
+            data_m[dm->p[i + dm->rr[k]]] = dm->q[dm->cc[k + 1] + i];
+        }
+    }
+
+    const auto m = static_cast<size_t>(sm.mat.m);
+    const auto n = static_cast<size_t>(sm.mat.n);
+    const auto nb_blocks = static_cast<size_t>(dm->nb + 1);
+    auto result = nb::make_tuple(to_numpy(dm->p, m), to_numpy(dm->q, n), to_numpy(dm->r, nb_blocks),
+                                 to_numpy(dm->s, nb_blocks), to_numpy(dm->cc, 5), to_numpy(dm->rr, 5),
+                                 to_numpy(data_m.data(), m));
+    cs_dfree(dm);
+    return result;
 }
 
 /// @brief Compute the MSO (Minimally Structural Overdetermined) sets for a given sparse matrix.
@@ -139,17 +121,12 @@ dmperm(const nb::object &o)
 MSOList
 MSO(const nb::object &o)
 {
-    auto sparse_matrix = get_cs_matrix(o);
+    CscMatrix sm = get_cs_matrix(o);
 
-    const StructuralAnalysisModel model(&sparse_matrix);
+    const StructuralAnalysisModel model(&sm.mat);
     MSOResult result;
     MSOAlg alg(model);
     alg.MSO(result);
-
-    // cleanup
-    delete[] sparse_matrix.p;
-    delete[] sparse_matrix.i;
-    delete[] sparse_matrix.x;
     return result.msos;
 }
 
@@ -157,6 +134,4 @@ NB_MODULE(dmpermlib, m)
 {
     m.def("MSO", &MSO);
     m.def("dmperm", &dmperm);
-    init_numpy(); // Initialize numpy before using the C-API:
-                  // https://numpy.org/doc/stable/reference/c-api/array.html#importing-the-api
 }
