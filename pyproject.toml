@@ -35,6 +35,14 @@ sdist.exclude = [
   "Docker/", "build_scripts/", "CLAUDE.md", "build_plan.md", ".readthedocs.yaml",
 ]
 
+# Development: editable install (pip install --no-build-isolation -e .) with a persistent build
+# directory, so the extension is rebuilt automatically on import after C++ changes.
+# Only applies to editable installs; wheel builds use a fresh temporary build directory.
+[[tool.scikit-build.overrides]]
+if.state = "editable"
+build-dir = "build/{wheel_tag}"
+editable.rebuild = true
+
 [project.urls]
 Homepage = "https://faultdiagnosistoolbox.github.io"
 Documentation = "https://faultdiagnosistoolbox.readthedocs.io/"

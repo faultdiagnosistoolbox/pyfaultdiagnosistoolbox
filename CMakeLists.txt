@@ -13,7 +13,11 @@ endif()
 add_subdirectory(src/extern/CSparse EXCLUDE_FROM_ALL)
 
 # nanobind
-find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module ${SKBUILD_SABI_COMPONENT})
+# Development.SABIModule is needed for the stable ABI build (python3.lib on Windows). It is optional
+# so that the configuration also works for interpreters without it (e.g. free-threaded Python).
+find_package(Python 3.12 REQUIRED
+  COMPONENTS Interpreter Development.Module
+  OPTIONAL_COMPONENTS Development.SABIModule)
 execute_process(
   COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
   OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE NB_DIR)
@@ -33,8 +37,5 @@ if (NOT WIN32)
   target_compile_options(dmpermlib PRIVATE -Wall -Wextra -Wno-nested-anon-types -Wno-zero-length-array)
 endif()
 
-# Copy the extension module to the src directory
-# add_custom_command(TARGET dmpermlib POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:dmpermlib> ${PROJECT_SOURCE_DIR}/src/faultdiagnosistoolbox)
-
-# install the generated extension module in the toolbox directory
+# install the generated extension module in the toolbox directory (wheels and editable installs)
 install(TARGETS dmpermlib LIBRARY DESTINATION faultdiagnosistoolbox)

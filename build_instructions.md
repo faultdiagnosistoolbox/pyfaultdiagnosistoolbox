@@ -72,10 +72,19 @@ sphinx-build -M html docs doc_build
 and build dependencies can be found in `docs/requirements-doc.txt`.
 
 ## Build development environment
-Create a venv and install dependencies defined in `requirements-develop.txt`. Install the toolbox as editable package by running
+Create a venv and install dependencies defined in `requirements-develop.txt` (includes `scikit-build-core` and
+`nanobind`, needed to build the extension inside the venv). Then install the toolbox as an editable package:
 ```bash
-pip install -e .
+pip install -r requirements-develop.txt
+pip install --no-build-isolation -e .
 ```
+Python code is used directly from `src/`. The C++ extension is built in a persistent build directory,
+`build/<wheel tag>/` (configured in `[[tool.scikit-build.overrides]]` in `pyproject.toml`, editable installs
+only), and is **rebuilt automatically when the package is imported** after a change to the C++ code. The build
+output is printed on import; set `SKBUILD_EDITABLE_SKIP=1` to skip the rebuild check.
+
+Re-run `pip install --no-build-isolation -e .` if `CMakeLists.txt` or `pyproject.toml` change, or after
+switching Python version. `--no-build-isolation` is required for the automatic rebuild to work.
 
 ## Run test suite
 With a development environment active, run the test-suite using `pytest` by running

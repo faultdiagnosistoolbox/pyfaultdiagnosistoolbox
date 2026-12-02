@@ -8,6 +8,7 @@ matplotlib
 build
 black
 nanobind
+scikit-build-core
 pytest
 pytest-cov
 twine
