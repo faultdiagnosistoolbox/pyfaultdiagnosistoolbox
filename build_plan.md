@@ -12,8 +12,11 @@ Quick wins (current manual process)
 - [x] Linux: test-run the new Docker image + script (aarch64 + x86_64 wheels for cp312–cp315 built; cp315 aarch64 and cp312 x86_64 wheels pass all 50 tests in a clean container)
 - [x] Tests: `watertank_test.py::test_codegen` assumes cwd is the repo root (cleanup does `os.listdir("src")`) and calls a bare `python` — use `sys.executable` and a tmp dir so tests can run against installed wheels (needed for cibuildwheel `test-command`)
 - [x] Publish an sdist alongside the wheels (built in `macos_build.sh` from `git archive HEAD`; `sdist.exclude` in `pyproject.toml`; verified 92 KB, installs and passes tests)
-- [ ] (Optional) Add musllinux wheels
-- [ ] (Optional) Derive version from git tags (setuptools-scm metadata provider)
+- [ ] (Optional, on hold) Add musllinux wheels. Tried: wheels build fine, but useless in practice since
+  `scikit-learn` has no musllinux wheels (and source build fails), and the package imports it at top level
+  (`__init__.py` → `testselection_rf`). On aarch64 `matplotlib` also lacks musllinux wheels. Revisit if
+  scikit-learn becomes an optional extra with lazy import.
+- [ ] (Optional, on hold — not prioritized) Derive version from git tags (setuptools-scm metadata provider)
 
 Stable ABI (optional, high value)
 - [ ] Port `get_cs_matrix`/`init_numpy` in `dmpermlib.cc` from NumPy C API to `nb::ndarray`
